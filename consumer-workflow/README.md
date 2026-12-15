@@ -102,13 +102,13 @@ remaining instances rebalance immediately.
 
 ## Cost
 
-**3 Actions per message** — poll + start + commit — which is exactly what the reference architecture
-publishes, because `batch-size` is pinned to 1.
+The loop costs **3 Actions per poll cycle** (poll + start + commit), however many records the cycle
+returns. Each message also costs 1 Action for the workflow start, so the cost per message is
+**1 + 3/batch-size**: 4 Actions at the default `batch-size` of 1, and about 1.06 at 50.
 
-Raising it amortises the loop across the batch: at 50 records per poll the loop costs roughly 0.06
-Actions per message, which substantially changes that conclusion. It is a single constant,
-`ConsumerWorkflowProperties.DEFAULT_BATCH_SIZE`. **If you change it, the 3-Actions-per-message row in
-the reference architecture doc becomes wrong and must be updated to match.**
+`batch-size` defaults to 1 (`ConsumerWorkflowProperties.DEFAULT_BATCH_SIZE`) and is configurable with
+`app.consumer.batch-size`. Raising it amortises the loop across the batch: at 50 records per poll the
+loop costs roughly 0.06 Actions per message.
 
 ### ⚠️ Batch size is a throughput decision, not just a cost decision
 
@@ -157,7 +157,7 @@ a quiet topic costs about `60000 / poll-timeout-ms` Actions per minute doing not
 | `app.consumer.dlt-topic` | `orders.completed.DLT` | Dead-letter destination |
 | `app.consumer.group-id` | `temporal-workflow-consumer` | Own group, so all three patterns run at once |
 | `app.consumer.poll-timeout-ms` | `5000` | Poll block time; also the idle Action cost |
-| `app.consumer.batch-size` | `1` | Pinned — see Cost above |
+| `app.consumer.batch-size` | `1` | Records per poll. Raise it for anything beyond trivial volume; see Cost above |
 
 ## When to choose this
 
