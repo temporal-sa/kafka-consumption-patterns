@@ -35,9 +35,9 @@ app:
     group-id: temporal-workflow-consumer
     # An empty poll still costs one Action, so this also sets the idle cost of the pattern.
     poll-timeout-ms: 5000
-    # Pinned to 1 so the loop costs exactly 3 Actions per message, matching the reference
-    # architecture's published cost table. Changing it invalidates that table — see
-    # ConsumerWorkflowProperties.DEFAULT_BATCH_SIZE.
+    # Records per poll. At 1 the loop costs 3 Actions per message (4 with the workflow start) and
+    # throughput is limited to a few messages per second; raise it for anything beyond trivial
+    # volume. See ConsumerWorkflowProperties.DEFAULT_BATCH_SIZE.
     batch-size: 1
 
 management:

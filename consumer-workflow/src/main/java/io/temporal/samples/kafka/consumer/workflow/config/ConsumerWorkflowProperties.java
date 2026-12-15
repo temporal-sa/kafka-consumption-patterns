@@ -32,7 +32,7 @@ public class ConsumerWorkflowProperties {
   private long pollTimeoutMs = 5_000;
 
   /**
-   * Records returned per poll — pinned to {@link #DEFAULT_BATCH_SIZE}.
+   * Records returned per poll. Defaults to {@link #DEFAULT_BATCH_SIZE}.
    *
    * @see #DEFAULT_BATCH_SIZE
    */
@@ -41,13 +41,11 @@ public class ConsumerWorkflowProperties {
   /**
    * One message per poll cycle.
    *
-   * <p>This is what makes the loop cost exactly <b>3 Actions per message</b> (poll + start + commit),
-   * matching the published cost table in the reference architecture. Raising it amortises the loop
-   * across the batch — at 50 records per poll the loop costs roughly 0.06 Actions per message, which
-   * substantially changes that table's conclusion.
-   *
-   * <p><b>If you change this value, the 3-Actions-per-message row in the reference architecture doc
-   * becomes wrong and must be updated to match.</b> See PRD FR-2.5a.
+   * <p>The loop costs <b>3 Actions per poll cycle</b> (poll + start + commit), however many records the
+   * cycle returns, so the cost per message is {@code 1 + 3/batchSize} including the workflow start:
+   * 4 Actions at the default of 1. Raising the batch size amortises the loop — at 50 records per poll
+   * the loop costs roughly 0.06 Actions per message, 1.06 in total — and is also what makes the
+   * pattern viable above a few messages per second. See PRD FR-2.5.
    */
   public static final int DEFAULT_BATCH_SIZE = 1;
 

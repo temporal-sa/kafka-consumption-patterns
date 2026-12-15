@@ -12,7 +12,8 @@ import java.util.Map;
  * The four steps of the consumer loop, as activities.
  *
  * <p>Each is a separate activity because each becomes a separate pair of events in workflow history
- * — that is the visibility this pattern is bought for, and also its 3-Actions-per-message cost.
+ * — that is the visibility this pattern is bought for, and also its loop cost of 3 Actions per poll
+ * cycle.
  *
  * <p>All of these touch the worker-local Kafka consumer, so they must execute in the JVM that holds
  * it. That is guaranteed structurally: the workflow and these activities share one instance-scoped

@@ -57,9 +57,8 @@ DURATION="${DURATION:-45}"
 PARTITIONS="${PARTITIONS:-6}"
 SETTLE_S="${SETTLE_S:-8}"          # let the group finish rebalancing before the clock starts
 NAMESPACE_ACTION_LIMIT="${NAMESPACE_ACTION_LIMIT:-500}"
-# Pattern 2's records-per-poll. The repo pins this to 1 so the implementation validates the
-# reference architecture's 3-Actions-per-message figure; raise it here to measure what that pinning
-# costs in throughput. Affects Pattern 2 only.
+# Pattern 2's records-per-poll. The default of 1 is the slowest and most expensive setting; raise it
+# here to measure what batching buys in throughput and Action cost. Affects Pattern 2 only.
 BATCH_SIZE="${BATCH_SIZE:-1}"
 OUT="${OUT:-$REPO_ROOT/results/load-test-$(date +%Y%m%d-%H%M%S).csv}"
 
@@ -441,9 +440,8 @@ cat <<'EOF'
       sub-linear because the worker pool and Action limits bind first — see
       scripts/demo-partition-ceiling.sh.
 
-    * Pattern 2's cost assumes batch-size 1, which this repo pins deliberately so the implementation
-      validates the reference architecture's published 3-Actions-per-message figure. Raising it
-      changes that row and the doc must be updated to match.
+    * Pattern 2's cost depends on batch-size, which defaults to 1 here: 1 + 3/batch Actions per
+      message, so 4 at batch-size 1 and 1.06 at 50. Set BATCH_SIZE to measure other values.
 
     * Run-to-run variance at saturation is large. Two runs of one identical Pattern 3 configuration
       at 150/s differed by 1.95x on this hardware. Below saturation it is far tighter: six runs at

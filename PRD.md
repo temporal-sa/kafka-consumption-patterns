@@ -86,7 +86,7 @@ Consequence for design: **readability outranks cleverness.** Each consumer modul
 | How to scale | Multiple activities in parallel | Multiple workflows | Multiple client instances |
 | Actions per message (excl. target workflow) | 1 + throttled heartbeats | **3** | 1 |
 
-The Workflow column's **3** assumes one message per poll cycle. This repo fixes the poll batch size at 1 (FR-2.5) specifically so the implementation validates this published figure. If that constant is ever raised, this row and the source doc's cost row both become wrong and must be updated together (FR-2.5a).
+The Workflow column's **3** is the loop cost per message at one message per poll cycle and leaves out the workflow start that the other columns count. Counting it, the Workflow pattern costs 1 + 3/N Actions per message for poll batch size N: 4 at the default of 1, and 1.06 at 50 (see Finding 3a). The batch size defaults to 1 and is configurable (FR-2.5).
 
 ### 4.3 Open questions from the doc's review that this repo should close
 
@@ -126,8 +126,8 @@ The Workflow column's **3** assumes one message per poll cycle. This repo fixes 
 - **FR-2.2** — Uses `Workflow.getInfo().isContinueAsNewSuggested()` as the primary continue-as-new trigger, with a configurable hard cap on loop iterations as a secondary guard. Continue-as-new carries forward the consumer config and cumulative counters.
 - **FR-2.3** — Exposes `@SignalMethod stop()` for graceful shutdown and `@QueryMethod status()` returning messages processed, current partition assignment, last committed offsets, iteration count, and current history length.
 - **FR-2.4** — Every consumed message is visible in the workflow's event history — this is the pattern's entire value proposition and must be obvious in the Web UI.
-- **FR-2.5** — Documents and instruments its Action cost: **3 Actions per message**, matching the source doc. The poll batch size is **fixed at 1 by default**, expressed as a single named constant (`KafkaConsumerWorkflowConfig.DEFAULT_BATCH_SIZE = 1`) rather than scattered literals, so it can be raised in one edit later. Batching to N records per activity result would amortize the loop cost toward 3 Actions per *batch*; the code and README must note that possibility without adopting it.
-- **FR-2.5a** — The constant carries a comment stating that **changing it invalidates the 3-Actions/message cost row in the [source reference architecture doc](https://docs.google.com/document/d/1sewpWqi2uMsHg3WDPzp15Ximh4yIr8Cnsqye65BPZTM/edit), which must be updated to match.** The same note goes in the module README and in §4.2's table footnote here. The PRD, the code, and the published doc must not be allowed to drift apart silently.
+- **FR-2.5** — Documents and instruments its Action cost: the loop costs **3 Actions per poll cycle**, which the source doc quotes as 3 Actions per message at one record per poll. The poll batch size **defaults to 1**, expressed as a single named constant (`ConsumerWorkflowProperties.DEFAULT_BATCH_SIZE = 1`) rather than scattered literals, and is configurable with `app.consumer.batch-size`. Batching to N records per poll amortizes the loop cost to 3 Actions per *batch*, so the cost per message including the workflow start is 1 + 3/N. The code and README state both figures.
+- **FR-2.5a** — The constant carries a comment stating that the cost per message depends on it (1 + 3/N including the workflow start), and the module README and §4.2 say the same. The 3-Actions/message row in the [source reference architecture doc](https://docs.google.com/document/d/1sewpWqi2uMsHg3WDPzp15Ximh4yIr8Cnsqye65BPZTM/edit) counts only the loop and omits the workflow start (Finding 3a), so it should be corrected there.
 - **FR-2.6** — Runs on a **task queue scoped to the consumer instance**, with the workflow and its activities co-located on that queue and a single worker serving it, so the worker-local consumer handle is always reachable from every activity (§7.2.2). Must survive worker restart by rebuilding the consumer and resuming from committed offsets.
 
 ### 5.4 Pattern 3 — Long-Running Activity (`consumer-activity`)
@@ -288,7 +288,7 @@ The honest cost of this pattern is now an **operational constraint rather than a
 
 - **Scaling:** run multiple `KafkaConsumerWorkflow` executions, each on its own instance-scoped task queue with its own worker, up to the partition count.
 - **Visibility:** maximum — every poll, start, and commit is an event in history.
-- **Cost:** 3 Actions per poll cycle. At the default `batchSize=1` this is **3 Actions/message, matching the source doc** — the repo validates the published figure rather than contradicting it. Raising the constant amortizes the loop cost across the batch (at 50, roughly 0.06 Actions/message for the loop); if that change is ever made, the source doc's cost row must be updated with it (FR-2.5a). Target workflow starts are counted separately and are unaffected either way.
+- **Cost:** 3 Actions per poll cycle. At the default `batchSize=1` the loop is **3 Actions/message**, which matches the source doc's figure but leaves out the workflow start, so the total is 4 Actions/message (Finding 3a). Raising the batch size amortizes the loop cost across the batch (at 50, roughly 0.06 Actions/message for the loop, 1.06 in total). Actions inside the target workflow are counted separately and are unaffected either way.
 
 ### 7.3 Pattern 3 — Long-Running Activity
 
@@ -506,14 +506,14 @@ The transferable lesson is in §12's method: **establish the producer's ceiling 
 | Pattern 2's 1:1:1 instance binding is deployment ceremony | Readers judge the pattern unwieldy | Make it explicit and priced-in rather than hidden (§7.2.2, decision guide); ship a script that provisions an instance end to end |
 | Long-running activity starves worker slots | Pattern 3 appears broken under load | FR-3.6: explicit worker config + code comments + dedicated task queue |
 | **Pattern 3 consumers orphaned by killing the process** — the workflow survives and the next worker resurrects its activities, so consumers silently accumulate across restarts until they exhaust the worker's slots | Consumers that never start, and throughput measurements polluted by ghosts of earlier runs. Hit for real while building the ceiling demo. | Documented prominently in `consumer-activity/README.md` and the root Troubleshooting section; the correct stop is `temporal workflow terminate`, not `kill`. The demo script terminates the workflow before killing the process and sweeps orphans on startup. |
-| Pattern 2's batch size gets raised later and the source doc's 3-Actions/message row silently goes stale | Published reference architecture misstates cost; readers size namespaces wrong | FR-2.5a: batch size is one named constant carrying a comment that changing it requires updating the Google Doc; same note in §4.2 and the module README |
+| Pattern 2's cost is read as a fixed 3 Actions/message when it depends on batch size | Readers misjudge Action cost and size namespaces wrong | FR-2.5a: batch size is one named constant whose comment, the module README, and §4.2 all state the 1 + 3/N cost |
 | `cloud` profile rots because CI never exercises it (NG8) | Cloud instructions break without anyone noticing | Keep the profile thin (connection config only, no code paths); manual verification checkpoint before any release/demo use |
 | Five modules is a lot of surface for a reference repo | Readability suffers (§3) | Hard constraint: each consumer module readable in isolation; shared code limited to model, target workflow, and thin helpers |
 | Temporal Spring Boot starter behavior across 3.x/4.x | Build churn | Pin Spring Boot 3.x and starter 1.31.0+ in the parent POM; single place to bump |
 
 **Resolved:**
 
-- Pattern 2 poll batch size — **fixed at 1**, as a single named constant, with a doc-sync comment (FR-2.5, FR-2.5a).
+- Pattern 2 poll batch size — **defaults to 1**, as a single named constant, and is configurable (FR-2.5, FR-2.5a).
 - Grafana/Prometheus — **out of scope** (NG7); scrape endpoints only.
 - CI — **local only** (NG8); no Cloud credentials in any pipeline.
 
@@ -534,7 +534,7 @@ The transferable lesson is in §12's method: **establish the producer's ceiling 
 7. Pattern 3 survives a `SIGKILL` of its app: after restart, consumption resumes from committed offsets with no loss.
 8. Pattern 2 survives a `SIGKILL` of its instance worker: the restarted worker rebuilds the Kafka consumer on the next `poll`, the same workflow execution continues on its instance task queue, and consumption resumes from committed offsets with no loss.
 9. Two Pattern 2 instances run concurrently on separate task queues, split the partitions, and neither's activities execute in the other's worker.
-10. Each pattern's measured Actions/message matches §4.2's table — including Pattern 2 at exactly 3 Actions/message with the default batch size of 1 — demonstrated via metrics.
+10. Each pattern's measured Actions/message matches §4.2's table — including Pattern 2 at 1 + 3/N Actions/message, 4 at the default batch size of 1 — demonstrated via metrics.
 11. `mvn clean verify` passes from a clean clone with only Docker available.
 12. **Partition ceiling demonstrated:** `scripts/demo-partition-ceiling.sh` scales a pattern from 6 to 9 consumers against the 6-partition topic and shows three idle consumers with no throughput increase. Reproducible for all three patterns, and the result is stated in the root README above the pattern comparison.
 

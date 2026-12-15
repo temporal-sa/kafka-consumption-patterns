@@ -69,9 +69,9 @@ class ConsumerWorkflowContextTest {
   /**
    * Guards the cost claim rather than the wiring.
    *
-   * <p>The README and the reference architecture both quote 3 Actions per message for this pattern,
-   * which holds only at one record per poll. If someone raises the default, this fails and points at
-   * the documentation that has to change with it.
+   * <p>The README quotes the cost per message as 4 Actions at the default of one record per poll and
+   * 1.06 at fifty. If someone raises the default, this fails and points at the documentation that
+   * has to change with it.
    */
   @Test
   void batchSizeStaysPinnedAtOneRecordPerPoll() {
