@@ -48,7 +48,7 @@ optimizing.**
 
 Where a real difference does emerge is *downstream* of consumption: every pattern starts the same
 `OrderEmailWorkflow`, and that work scales on its own task queue and worker pool with no partition
-limit. Consumption is rarely the part worth optimizing.
+limit.
 
 ---
 
@@ -57,11 +57,12 @@ limit. Consumption is rarely the part worth optimizing.
 | # | Pattern | Consumer lives in | Visibility | Actions/msg | Module |
 | :- | :- | :- | :- | :- | :- |
 | 1 | External Application | Plain Spring Boot app, `@KafkaListener` | None / custom | 1 | `consumer-external` |
-| 2 | Workflow | A Temporal Workflow calling poll/start/commit activities | Every message in history | 3 | `consumer-workflow` |
+| 2 | Workflow | A Temporal Workflow calling poll/start/commit activities | Every message in history | 1 + 3/batch | `consumer-workflow` |
 | 3 | Long-Running Activity | One heartbeating activity looping forever | Some (pending activity) | 1 + heartbeats | `consumer-activity` |
 
-Actions/msg excludes the target workflow itself. Pattern 2's **3** assumes one message per poll
-cycle, which is what this repo is fixed at. See [Action cost](#action-cost) below.
+Actions/msg counts the workflow start and each activity execution, and excludes Actions inside the
+target workflow itself. Pattern 2 costs 4 at the default of one record per poll and 1.06 at fifty. See
+[Action cost](#action-cost) below.
 
 ---
 
@@ -304,11 +305,11 @@ Note this differs from the reference architecture's published "3 actions per mes
 Workflow pattern, which counts the three activity schedules but omits the workflow start that the
 External Client column does count. The two columns were measuring different things.
 
-**Pattern 2's poll batch size is fixed at 1** (`DEFAULT_BATCH_SIZE`), so the implementation
-validates the 3-Actions/message figure in the reference architecture rather than diverging from it.
-Batching would amortize the loop cost across the batch, which at 50 records per poll works out to
-roughly 0.06 Actions/message. If that constant is ever raised, **the cost row in the reference architecture doc
-must be updated to match.**
+**Pattern 2's poll batch size defaults to 1** (`DEFAULT_BATCH_SIZE`) and is configurable with
+`app.consumer.batch-size`. At 1, the loop costs 3 Actions per message on top of the workflow start,
+4 in total, and throughput is limited as shown under [Measured throughput](#measured-throughput).
+Batching amortizes the loop cost across the batch: at 50 records per poll the loop adds roughly 0.06
+Actions/message, 1.06 in total. Raise it for anything beyond trivial volume.
 
 ---
 
@@ -352,7 +353,7 @@ so check the Pattern column before copying a command between modules.
 | `app.consumer.concurrency` | `APP_CONSUMER_CONCURRENCY` | `3` | 1 | Listener threads in this instance |
 | `app.consumer.max-start-attempts` | `APP_CONSUMER_MAX_START_ATTEMPTS` | `10` | 1 | Attempts before a record is routed to the DLT |
 | `app.consumer.poll-timeout-ms` | `APP_CONSUMER_POLL_TIMEOUT_MS` | `5000` | 2, 3 | How long each poll blocks. For Pattern 2 this also sets the idle Action cost |
-| `app.consumer.batch-size` | `APP_CONSUMER_BATCH_SIZE` | `1` | 2 | Records per poll. Pinned at 1; see [Action cost](#action-cost) before changing it |
+| `app.consumer.batch-size` | `APP_CONSUMER_BATCH_SIZE` | `1` | 2 | Records per poll. Raise it for anything beyond trivial volume; see [Action cost](#action-cost) and [Measured throughput](#measured-throughput) |
 | `app.consumer.max-records-per-poll` | `APP_CONSUMER_MAX_RECORDS_PER_POLL` | `50` | 3 | Records per poll |
 | `app.consumer.parallel-consumers` | `APP_CONSUMER_PARALLEL_CONSUMERS` | `2` | 3 | Consume activities running in parallel. Must stay well below the worker's activity slots |
 
